@@ -1,5 +1,5 @@
 from core.errors import DomainError
-from domain import scans
+from domain import lightbox
 from domain.contracts import ProofIn
 
 
@@ -27,9 +27,17 @@ def verify(conn, scan, body: ProofIn, actor):
     else:
         verdict="flash_remains" if body.remaining_flashes>1 else "pass"
     conn.execute("UPDATE contact_scans SET selected_cluster=%s WHERE id=%s",(body.cluster_no,scan["id"]))
-    return conn.execute(
+    proof=conn.execute(
         "INSERT INTO retake_proofs(code,scan_id,frame_code,cluster_no,control_code,measured_density,"
         "remaining_flashes,verdict,recorder) VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s) RETURNING *",
         (body.code,scan["id"],body.frame_code,body.cluster_no,body.control_code,body.measured_density,
          body.remaining_flashes,verdict,actor),
     ).fetchone()
+    if any(getattr(body, name, None) is not None for name in
+           ("reel_code", "reel_no", "tray_code", "frame_position", "border_density", "edge_density",
+            "standard_code", "standard_nominal", "standard_value", "nominal_density",
+            "head_reading", "head_density", "reel_head_reading", "tail_reading", "tail_density",
+            "reel_tail_reading", "usage_note", "note", "annotation", "priority", "urgency",
+            "shift_key", "calibration")) or (body.model_extra or {}):
+        proof = lightbox.apply_proof_input(conn, proof, body, actor)
+    return proof
